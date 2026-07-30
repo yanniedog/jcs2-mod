@@ -1,6 +1,6 @@
 /**
- * Required-bot aliases for wait-for-bots and pr-bot-feedback-check.
- * Keys are short names (gemini, codex, sourcery, cursor); values are GitHub logins to match.
+ * Reviewer aliases for optional wait-for-bots diagnostics.
+ * Repository merge policy does not require any reviewer vendor.
  *
  * Claude Code (claude[bot]) is optional — see WORKFLOW.md. It posts via
  * anthropics/claude-code-action when configured; there is no always-on marketplace
@@ -19,8 +19,8 @@ export const BOT_ALIASES = {
   cursor: ['github-actions[bot]'],
 };
 
-/** Required on human work PRs (branch protection + wait-for-bots). */
-export const DEFAULT_REQUIRED_KEYS = ['gemini', 'codex', 'sourcery'];
+/** No automated reviewer is merge-required by repository policy. */
+export const DEFAULT_REQUIRED_KEYS = [];
 
 export const OPTIONAL_BOT_LOGINS = [
   'claude[bot]',
@@ -37,6 +37,7 @@ export function isCursorAutoReviewBody(bodyRaw) {
 
 export function parseRequiredKeys(raw) {
   if (!raw || !String(raw).trim()) return [...DEFAULT_REQUIRED_KEYS];
+  if (/^(?:off|none|disabled)$/i.test(String(raw).trim())) return [];
   return String(raw)
     .split(',')
     .map((s) => s.trim().toLowerCase())
@@ -44,7 +45,7 @@ export function parseRequiredKeys(raw) {
 }
 
 export function resolveRequiredKeys(argvKeys, envRaw) {
-  if (argvKeys?.length) return [...argvKeys];
+  if (argvKeys !== null && argvKeys !== undefined) return [...argvKeys];
   const fromEnv =
     envRaw ??
     process.env.JCS2_BOT_WAIT_REQUIRED ??
@@ -95,5 +96,7 @@ export function missingRequiredKeys(requiredKeys, seenLogins) {
 }
 
 export function formatRequiredKeys(keys) {
-  return keys.map((k) => `${k} (${loginsForKey(k).join(' | ')})`).join(', ');
+  return keys.length
+    ? keys.map((k) => `${k} (${loginsForKey(k).join(' | ')})`).join(', ')
+    : 'none (review bots are advisory)';
 }

@@ -1,7 +1,8 @@
 /**
- * PRs that skip bot-presence-gate, bot-feedback-gate, and wait-for-bots.
+ * PRs that skip bot-feedback-gate and the local settlement helper.
  *
- * Policy: Gemini / Codex / Sourcery are required only on human-initiated work PRs.
+ * Reviewer vendors are advisory for every PR. This repository additionally
+ * exempts the following PRs from thread-closure automation:
  * Skip for:
  *   - PRs opened by GitHub bots (github-actions[bot], dependabot, …)
  *   - Conventional chore PRs (chore: / chore(scope):)

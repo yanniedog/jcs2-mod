@@ -103,7 +103,11 @@ export function collectBotEvents(prPayload, knownBots, anchorIso, fallbackIso) {
 export function checkRequiredBotsOnPr(owner, name, prNumber, { requiredKeys, anchorIso, repoRoot } = {}) {
   const state = readBotWaitState(prNumber, repoRoot);
   const keys =
-    requiredKeys?.length ? requiredKeys : state?.requiredKeys?.length ? state.requiredKeys : resolveRequiredKeys();
+    requiredKeys !== undefined
+      ? [...requiredKeys]
+      : state?.requiredKeys?.length
+        ? state.requiredKeys
+        : resolveRequiredKeys();
   const knownBots = allKnownBotLogins(keys);
   const data = ghGraphql(owner, name, prNumber);
   const pr = data?.data?.repository?.pullRequest;

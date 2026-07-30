@@ -23,7 +23,7 @@ check('feat not chore', isChorePrTitle('feat(mod): replay fix'), false);
 check('fix not chore', isChorePrTitle('fix: split hud'), false);
 
 check(
-  'human fix requires bots',
+  'human fix requires feedback gate',
   gateExemptReasonFromPrMeta({ title: 'fix: replay split', authorLogin: 'yanniedog', authorType: 'User' }),
   null,
 );

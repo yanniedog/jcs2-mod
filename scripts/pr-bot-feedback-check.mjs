@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execSync } from 'node:child_process';
 import { parseRequiredKeys, resolveRequiredKeys } from './lib/bot-wait-config.mjs';
-import { checkRequiredBotsOnPr, readBotWaitState } from './lib/bot-wait-presence.mjs';
+import { checkRequiredBotsOnPr } from './lib/bot-wait-presence.mjs';
 import {
   GhRateLimitError,
   classifyThreads,
@@ -90,7 +90,7 @@ function main() {
   const args = parseArgs(process.argv);
   if (args.help) {
     console.log(
-      'Usage: node scripts/pr-bot-feedback-check.mjs [--pr N] [--audit-merged] [--json] [--skip-bot-presence] [--require-bots gemini,codex,sourcery]',
+      'Usage: node scripts/pr-bot-feedback-check.mjs [--pr N] [--audit-merged] [--json] [--skip-bot-presence] [--require-bots key|off]',
     );
     process.exit(0);
   }
@@ -156,7 +156,6 @@ function main() {
 
   let botPresence = null;
   if (!args.skipBotPresence) {
-    const state = readBotWaitState(prNumber);
     const cliOverride = args.requireBots !== null;
     const envOverride = Boolean(
       process.env.JCS2_BOT_WAIT_REQUIRED ||
@@ -167,14 +166,22 @@ function main() {
       ? resolveRequiredKeys(args.requireBots)
       : envOverride
         ? resolveRequiredKeys()
-        : state?.requiredKeys?.length
-          ? state.requiredKeys
-          : resolveRequiredKeys();
-    try {
-      botPresence = checkRequiredBotsOnPr(owner, name, prNumber, { requiredKeys });
-    } catch (e) {
-      console.error(`pr-bot-feedback-check: bot presence check failed: ${e.message}`);
-      process.exit(1);
+        : resolveRequiredKeys();
+    if (requiredKeys.length === 0) {
+      botPresence = {
+        ok: true,
+        requiredKeys: [],
+        missing: [],
+        botsSeen: [],
+        detail: 'none (review bots are advisory)',
+      };
+    } else {
+      try {
+        botPresence = checkRequiredBotsOnPr(owner, name, prNumber, { requiredKeys });
+      } catch (e) {
+        console.error(`pr-bot-feedback-check: bot presence check failed: ${e.message}`);
+        process.exit(1);
+      }
     }
     if (!botPresence.ok) {
       console.error(

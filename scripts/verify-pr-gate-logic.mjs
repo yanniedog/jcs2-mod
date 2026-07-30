@@ -3,12 +3,23 @@
  * Self-test for review-thread gate logic.
  * Run: npm run pr:gate-logic:verify
  */
+import { readFileSync } from 'node:fs';
+import {
+  DEFAULT_REQUIRED_KEYS,
+  parseRequiredKeys,
+  resolveRequiredKeys,
+} from './lib/bot-wait-config.mjs';
 import { classifyThreads, isClosureReply } from './lib/gh-pr-review-threads.mjs';
+import { BOT_GATE_CHECK_NAMES } from './lib/pr-gates-lib.mjs';
 import {
   gateExemptReasonFromPrMeta,
   isBotPrAuthor,
   isChorePrTitle,
 } from './lib/pr-gate-exempt.mjs';
+import {
+  REQUIRED_CHECKS,
+  reconcileRequiredCheckContexts,
+} from './lib/pr-required-check-policy.mjs';
 
 const BOT = { login: 'gemini-code-assist[bot]', __typename: 'Bot' };
 const HUMAN = { login: 'yanniedog', __typename: 'User' };
@@ -32,6 +43,39 @@ const cases = [
 ];
 
 const failures = [];
+
+function expectArray(name, got, want) {
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    failures.push(`${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  }
+}
+
+expectArray('default reviewer requirements', DEFAULT_REQUIRED_KEYS, []);
+expectArray('resolved default reviewer requirements', resolveRequiredKeys(null, ''), []);
+expectArray('off reviewer requirements', parseRequiredKeys('off'), []);
+expectArray('merge-blocking bot gates', BOT_GATE_CHECK_NAMES, ['bot-feedback-gate']);
+expectArray('required checks', REQUIRED_CHECKS, ['pr-ci', 'bot-feedback-gate']);
+expectArray(
+  'retired required-check reconciliation',
+  reconcileRequiredCheckContexts([
+    'legacy-project-check',
+    'qwen-code-review',
+    'local-llm-review',
+    'bot-presence-gate',
+    'pr-ci',
+  ]),
+  ['pr-ci', 'bot-feedback-gate'],
+);
+
+const ruleset = JSON.parse(
+  readFileSync(new URL('../.github/rulesets/main-bot-gates.json', import.meta.url), 'utf8'),
+);
+const rulesetChecks =
+  ruleset.rules
+    ?.find((rule) => rule.type === 'required_status_checks')
+    ?.parameters?.required_status_checks?.map((check) => check.context) || [];
+expectArray('ruleset required checks', rulesetChecks, REQUIRED_CHECKS);
+
 for (const [name, t, expected] of cases) {
   const got = classifyThreads([t]).length;
   if (got !== expected) failures.push(`${name}: got ${got} violations, expected ${expected}`);

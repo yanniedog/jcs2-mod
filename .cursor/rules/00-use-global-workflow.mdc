@@ -10,5 +10,7 @@ This repo uses **[cursor-global-workflow](https://github.com/yanniedog/cursor-gl
 - Ship bar: repo root **`WORKFLOW.md`** (fill `{VERIFY_COMMAND}`, `{DEPLOY_COMMAND}`, `{DEPLOY_URL}`).
 - Optional: **`.cursor/project.json`** from `templates/project.json.example`.
 - npm scripts: wire `wait-for-bots`, `chief:scan`, `pr:bot-feedback-check`, `ship:closeout:strict` via `%CURSOR_WORKFLOW_SCRIPTS%` / `$CURSOR_WORKFLOW_SCRIPTS` (see global README).
+- Repo override: only `pr-ci` and `bot-feedback-gate` are required. Reviewer presence and vendor/local-LLM checks stay advisory.
+- Agents use one-shot gate commands only; never use `--watch` or sleep/poll loops.
 
 Manual: **"run chief agent"** or **"run workflow orchestrator"**.

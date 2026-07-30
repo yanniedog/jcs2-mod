@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Optional cursor alias: github-actions[bot] comments with <!-- cursor-auto-review -->.
- * Exit 0 only when CI is settled, every required bot has completed since anchor,
- * and the quiet window has passed after the last bot activity.
+ * Reviewer vendors are advisory by default, so the normal path only waits for
+ * required CI to settle. --require-bots remains available for diagnostics.
  * Exit 2 = still waiting; exit 1 = error or required bots missing at safety cap.
  */
 import { execSync, spawnSync } from 'node:child_process';
@@ -278,6 +277,52 @@ function evaluate({ prNumber, anchorIso, state, repo: repoIn, requiredKeys, sing
     return { status: 'error', message: `Invalid anchor time: ${anchorIso}` };
   }
 
+  if (requiredKeys.length === 0) {
+    const elapsedMs = Date.now() - anchor.getTime();
+    const maxMs = MAX_WAIT_MIN * 60 * 1000;
+    const checks = fetchChecks(prNumber);
+    if (checks.error && !checks.failed) {
+      if (isGithubRateLimitError(checks.error)) {
+        return {
+          status: 'waiting',
+          message: `GitHub API rate limit on required checks - retry later (${checks.error})`,
+          elapsedMs,
+          remainingCapMs: maxMs - elapsedMs,
+        };
+      }
+      return { status: 'error', message: checks.error };
+    }
+    if (checks.failed) {
+      const names = checks.failedNames?.length ? checks.failedNames.join(', ') : 'required check(s)';
+      return {
+        status: 'error',
+        message: `PR #${prNumber} has failed required check(s): ${names}. Fix CI before merge.`,
+      };
+    }
+    if (checks.pending) {
+      if (elapsedMs > maxMs) {
+        return {
+          status: 'timeout',
+          message:
+            `Bot wait safety cap (${MAX_WAIT_MIN} min) exceeded since anchor ` +
+            `${anchor.toISOString()} while required CI checks remain pending.`,
+        };
+      }
+      return {
+        status: 'waiting',
+        message: `PR #${prNumber}: required CI checks are still pending; bot presence is disabled by policy.`,
+        elapsedMs,
+        remainingCapMs: maxMs - elapsedMs,
+      };
+    }
+    return {
+      status: 'ready',
+      message: 'Bot presence is disabled by repository policy; required CI checks are settled.',
+      botsSeen: [],
+      missing: [],
+    };
+  }
+
   const repo = repoIn || resolveRepo();
   if (!repo) return { status: 'error', message: 'Could not resolve repository (gh repo view).' };
 
@@ -447,14 +492,14 @@ function evaluate({ prNumber, anchorIso, state, repo: repoIn, requiredKeys, sing
 function printHelp(requiredKeys) {
   console.log(`Usage: npm run wait-for-bots -- [options]
 
-Poll GitHub until every required bot has posted or reacted with thumbs-up since the wait anchor and activity is quiet.
+Check required CI once. Reviewer presence is checked only when --require-bots is supplied.
 
 Options:
   --pr <n>              Pull request number (default: open PR for current branch)
   --watch, -w           Poll every ${POLL_INTERVAL_SEC}s until ready or cap
   --bot-tag             Reset wait anchor to now (after @mentioning bots)
   --since <iso>         Anchor wait window to timestamp (ISO 8601)
-  --require-bots <list> Comma-separated required keys (default: gemini,codex,sourcery)
+  --require-bots <list> Comma-separated keys, or off/none/disabled (default: none)
   --help, -h            Show this help
 
 Exit codes: 0 ready | 2 still waiting | 1 error or required bots missing at cap (DO NOT MERGE)
@@ -534,14 +579,9 @@ async function main() {
     writeState(prNumber, state);
   }
 
-  const cliOverride = args.requireBots !== null;
-  const envOverride = Boolean(
-    process.env.JCS2_BOT_WAIT_REQUIRED ||
-      process.env.AR_BOT_WAIT_REQUIRED ||
-      process.env.BOT_WAIT_REQUIRED,
-  );
-  const effectiveRequired =
-    cliOverride || envOverride ? requiredKeys : state.requiredKeys || requiredKeys;
+  // Current repository policy is authoritative. Persisted state records the
+  // anchor only and must not resurrect a previously required vendor.
+  const effectiveRequired = requiredKeys;
   if (
     state.requiredKeys &&
     JSON.stringify(state.requiredKeys) !== JSON.stringify(effectiveRequired)
