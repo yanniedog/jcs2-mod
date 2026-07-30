@@ -20,6 +20,10 @@ import {
   REQUIRED_CHECKS,
   reconcileRequiredCheckContexts,
 } from './lib/pr-required-check-policy.mjs';
+import {
+  combineRequiredCheckState,
+  evaluateRequiredCheckState,
+} from './lib/required-ci-checks.mjs';
 
 const BOT = { login: 'gemini-code-assist[bot]', __typename: 'Bot' };
 const HUMAN = { login: 'yanniedog', __typename: 'User' };
@@ -95,6 +99,91 @@ if (!/^\s*cancel-in-progress:\s*false\s*$/m.test(feedbackWorkflow)) {
 if (/^\s*queue\s*:/m.test(feedbackWorkflow)) {
   failures.push('feedback workflow must not use queue:max serialization');
 }
+if (!/^\s*timeout-minutes:\s*5\s*$/m.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must have a five-minute single-shot timeout');
+}
+if (!/PR_STATE=\$\(gh api/.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must skip stale events for closed PRs');
+}
+if (/seq\s+1\s+40|sleep\s+60/.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must not contain a retry loop');
+}
+
+const missingHeadChecks = evaluateRequiredCheckState({
+  requiredNames: REQUIRED_CHECKS,
+  prChecks: [],
+  headCheckRuns: [{
+    id: 10,
+    name: 'pr-ci',
+    status: 'queued',
+    started_at: '2026-01-01T00:00:00Z',
+  }],
+});
+if (!missingHeadChecks.pending || missingHeadChecks.failed) {
+  failures.push('missing current-head contexts must remain pending');
+}
+expectArray(
+  'missing current-head contexts',
+  missingHeadChecks.missingNames,
+  ['bot-feedback-gate'],
+);
+
+const newestHeadCheck = evaluateRequiredCheckState({
+  requiredNames: ['pr-ci'],
+  prChecks: [{
+    name: 'pr-ci',
+    bucket: 'pass',
+    startedAt: '2026-01-01T00:00:00Z',
+  }],
+  headCheckRuns: [{
+    id: 11,
+    name: 'pr-ci',
+    status: 'in_progress',
+    started_at: '2026-01-01T00:01:00Z',
+  }],
+});
+if (!newestHeadCheck.pending || newestHeadCheck.failed) {
+  failures.push('newest current-head observation must control required-check state');
+}
+
+const newestCommitStatus = evaluateRequiredCheckState({
+  requiredNames: ['bot-feedback-gate'],
+  headCheckRuns: [{
+    id: 20,
+    name: 'bot-feedback-gate',
+    status: 'in_progress',
+    started_at: '2026-01-01T00:00:00Z',
+  }],
+  commitStatuses: [{
+    id: 21,
+    context: 'bot-feedback-gate',
+    state: 'success',
+    updated_at: '2026-01-01T00:01:00Z',
+  }],
+});
+if (newestCommitStatus.pending || newestCommitStatus.failed) {
+  failures.push('newest exact-head commit status must supersede older observations');
+}
+
+const livePolicy = combineRequiredCheckState({
+  protectionOk: true,
+  protection: {
+    required_status_checks: {
+      checks: REQUIRED_CHECKS.map((context) => ({ context })),
+    },
+  },
+  rulesOk: true,
+  rules: [],
+  fallbackRequiredNames: ['wrong-fallback'],
+});
+expectArray('live required-check policy', livePolicy.values, REQUIRED_CHECKS);
+
+const fallbackPolicy = combineRequiredCheckState({
+  protectionOk: false,
+  rulesOk: false,
+  fallbackRequiredNames: REQUIRED_CHECKS,
+});
+expectArray('required-check policy fallback', fallbackPolicy.values, REQUIRED_CHECKS);
 
 for (const [name, t, expected] of cases) {
   const got = classifyThreads([t]).length;

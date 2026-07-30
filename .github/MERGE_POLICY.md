@@ -13,7 +13,12 @@ Reviewer-vendor, Qwen/local-LLM, and presence checks are advisory and must not
 be required. Branches must be up to date and conversations must be resolved.
 The feedback workflow groups concurrency by PR and does not split lanes by head
 SHA or use `queue:max`. The active evaluation is not cancelled because GitHub
-can select a cancelled run as the required context.
+can select a cancelled run as the required context. Runs are single-shot with a
+five-minute timeout; closed-PR stale events pass without re-auditing.
+
+Gate aggregation derives required contexts from live protection/rules and
+selects the newest observation from current-head PR checks, check-runs, and
+commit statuses. Missing current-head contexts remain pending.
 
 ## Arm and park
 
