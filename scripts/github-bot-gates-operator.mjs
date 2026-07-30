@@ -11,12 +11,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { PR_CI_CHECK_NAME, BOT_GATE_CHECK_NAMES } from './lib/pr-gates-lib.mjs';
+import { REQUIRED_CHECKS } from './lib/pr-required-check-policy.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RULESET_JSON = join(repoRoot, '.github', 'rulesets', 'main-bot-gates.json');
-const REQUIRED_CHECKS = [PR_CI_CHECK_NAME, ...BOT_GATE_CHECK_NAMES];
-
 function parseArgs(argv) {
   const out = { verifyPr: null, dryRunProtection: false, help: false };
   for (let i = 2; i < argv.length; i += 1) {
@@ -34,11 +32,11 @@ function printPolicy() {
 
 Required on merge (human work PRs):
   - pr-ci                 Rust/native/smali build + mod surface audit
-  - bot-presence-gate     waits for gemini, codex, sourcery on human PRs
   - bot-feedback-gate     review thread resolution on human PRs
 
-Optional (not in DEFAULT_REQUIRED_KEYS):
-  - claude[bot]           only when anthropics/claude-code-action workflow is installed
+Advisory, never required:
+  - Cursor, Gemini, Codex, Sourcery, CodeRabbit, Qwen, and other reviewers
+  - reviewer presence and local-LLM checks
 
 Skipped automatically (scripts/lib/pr-gate-exempt.mjs):
   - PR author is a GitHub bot (login ends with [bot])
@@ -71,16 +69,24 @@ function validateRulesetJson() {
     ruleset.rules
       ?.find((r) => r.type === 'required_status_checks')
       ?.parameters?.required_status_checks?.map((c) => c.context) || [];
-  const missing = REQUIRED_CHECKS.filter((c) => !checks.includes(c));
-  if (missing.length) {
-    throw new Error(`ruleset JSON missing checks: ${missing.join(', ')}`);
+  const expected = [...REQUIRED_CHECKS].sort();
+  const actual = [...checks].sort();
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(
+      `ruleset checks must be exactly ${expected.join(', ')}; found ${actual.join(', ') || '(none)'}`,
+    );
   }
   console.log('OK ruleset JSON:', RULESET_JSON);
   console.log('   required checks:', checks.join(', '));
 }
 
 function runLocalVerifiers() {
-  const scripts = ['scripts/verify-pr-gate-exempt-policy.mjs', 'scripts/verify-pr-gate-logic.mjs'];
+  const scripts = [
+    'scripts/verify-pr-gate-exempt-policy.mjs',
+    'scripts/verify-pr-gate-logic.mjs',
+    'scripts/verify-pr-arm-and-park.mjs',
+    'scripts/verify-pr-merge.mjs',
+  ];
   for (const rel of scripts) {
     const r = spawnSync(process.execPath, [join(repoRoot, rel)], {
       encoding: 'utf8',
@@ -112,7 +118,7 @@ function verifyPrExemption(prNumber) {
     console.log(`PR #${prNumber}: gate-exempt (${reason}) — bot review NOT required for merge`);
     return;
   }
-  console.log(`PR #${prNumber}: NOT gate-exempt — gemini + codex + sourcery + thread closure required`);
+  console.log(`PR #${prNumber}: NOT gate-exempt — pr-ci + thread closure required`);
 }
 
 function dryRunBranchProtection() {
@@ -170,6 +176,8 @@ function main() {
 === After protection is active — verify ===
 
   npm run pr:gate-logic:verify
+  npm run pr:arm-and-park:verify
+  npm run pr:merge:verify
   npm run github:bot-gates:operator
   npm run pr:gates:check -- --pr <n>
   npm run repo-merge-settings:apply

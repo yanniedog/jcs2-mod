@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import {
+  classifyGateFailure,
+  classifyPostProgressState,
+  classifyWorkMode,
+} from './lib/pr-arm-and-park-lib.mjs';
+import { markPrReady, shouldMarkReady } from './lib/pr-branch-sync.mjs';
+import { evaluateDefaultBase } from './lib/pr-base-guard.mjs';
+import {
+  gateCiRequiredResult,
+  gateShipCloseoutSubgates,
+  parseRequiredCiResult,
+} from './lib/pr-gates-lib.mjs';
+
+assert.equal(evaluateDefaultBase('main', 'main').covered, true);
+assert.equal(evaluateDefaultBase('feature/base', 'main').covered, false);
+assert.equal(evaluateDefaultBase('main', null).covered, false);
+assert.equal(
+  classifyGateFailure({ id: 'ci-required', pass: false, detail: 'pending' }),
+  'waiting',
+);
+assert.equal(
+  classifyGateFailure({ id: 'ci-required', pass: false, detail: 'Failed: test' }),
+  'actionable',
+);
+const missingRequiredChecks = parseRequiredCiResult({
+  status: 1,
+  stderr: 'no required checks reported on the current head',
+  stdout: '',
+});
+assert.equal(missingRequiredChecks.pending, true);
+assert.equal(missingRequiredChecks.missing, true);
+assert.equal(
+  classifyGateFailure(gateCiRequiredResult(missingRequiredChecks)),
+  'waiting',
+);
+const emptyRequiredChecks = parseRequiredCiResult({
+  status: 0,
+  stderr: '',
+  stdout: '[]',
+});
+assert.equal(emptyRequiredChecks.pending, true);
+assert.equal(emptyRequiredChecks.missing, true);
+assert.equal(
+  classifyGateFailure({ id: 'pr-bot-feedback-check', pass: false }),
+  'actionable',
+);
+assert.equal(
+  classifyGateFailure({ id: 'auto-merge', pass: false }),
+  'actionable',
+);
+assert.equal(
+  classifyGateFailure({ id: 'ship-closeout-subgates', pass: false, exitCode: 2 }),
+  'waiting',
+);
+assert.equal(
+  classifyGateFailure({ id: 'ship-closeout-subgates', pass: false, exitCode: 1 }),
+  'actionable',
+);
+assert.equal(
+  gateShipCloseoutSubgates(
+    { pass: false, exitCode: 2 },
+    { pass: true, exitCode: 0 },
+  ).exitCode,
+  2,
+);
+assert.equal(
+  classifyWorkMode({
+    gates: [{ id: 'ci-required', pass: false, detail: 'pending' }],
+  }).mode,
+  'waiting',
+);
+assert.equal(
+  classifyWorkMode({
+    gates: [
+      { id: 'ci-required', pass: false, detail: 'pending' },
+      { id: 'pr-bot-feedback-check', pass: false },
+    ],
+  }).mode,
+  'actionable',
+);
+assert.equal(classifyPostProgressState({ state: 'OPEN' }, 7), null);
+assert.equal(shouldMarkReady({ state: 'OPEN', isDraft: true }), true);
+assert.equal(shouldMarkReady({ state: 'OPEN', isDraft: false }), false);
+assert.equal(shouldMarkReady({ state: 'MERGED', isDraft: true }), false);
+assert.deepEqual(
+  markPrReady(7, { dryRun: true }),
+  {
+    ok: true,
+    action: 'skipped',
+    detail: 'gh pr ready 7',
+    exitCode: 0,
+  },
+);
+assert.deepEqual(
+  classifyPostProgressState({ state: 'MERGED' }, 7),
+  {
+    mode: 'ready',
+    merged: true,
+    classification: {
+      mode: 'ready',
+      actionable: [],
+      waiting: [],
+      gates: [{
+        id: 'terminal-state',
+        pass: true,
+        detail: 'PR #7 merged while auto-merge was being armed',
+      }],
+    },
+  },
+);
+assert.equal(classifyPostProgressState({ state: 'CLOSED' }, 7).mode, 'actionable');
+
+console.log('pr arm-and-park verification passed');

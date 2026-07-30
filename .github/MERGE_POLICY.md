@@ -1,49 +1,65 @@
 # Merge policy (jcs2-mod)
 
-All PRs to `main` use **squash merge** (auto-merge when enabled).
+All PRs to `main` use squash merge with auto-merge when enabled.
 
-## Merge command
+## Required checks
 
-After `npm run pr:gates:check -- --pr <n>` exits **0**:
+The required contexts are exactly:
+
+- `pr-ci` — mod build and surface audit.
+- `bot-feedback-gate` — substantive review threads resolved.
+
+Reviewer-vendor, Qwen/local-LLM, and presence checks are advisory and must not
+be required. Branches must be up to date and conversations must be resolved.
+
+## Arm and park
+
+After the initial draft CI run starts, run:
 
 ```sh
-gh pr merge <n> --auto --squash --delete-branch
+npm run pr:arm-and-park -- --pr <n>
 ```
 
-Do not merge on CI green alone — complete bot wait and thread resolution per `WORKFLOW.md`.
+The command marks the PR ready, verifies that it targets the repository's exact
+default branch, syncs it when safely behind, arms squash auto-merge, and
+returns once:
 
-## Repository settings (squash-only)
+- exit 0: gates green;
+- exit 2: required CI still settling;
+- exit 3: actionable failure;
+- exit 1: hard tooling or authentication error.
 
-Apply via API (admin token):
+A PR that merges while auto-merge is being armed returns success. An
+unexpected closed-without-merge PR remains actionable.
+
+`npm run pr:merge -- --pr <n>` has the same default-base guard. A feature-branch
+base is refused because it can bypass required checks. Never use a bare
+`gh pr merge` command to route around the guard.
+
+Agents must not run watch or sleep/poll loops.
+
+## Repository settings
+
+Apply squash-only merge settings with:
 
 ```sh
 npm run repo-merge-settings:apply
 ```
 
-| Setting | Value |
-|---------|-------|
-| `allow_squash_merge` | true |
-| `allow_merge_commit` | false |
-| `allow_rebase_merge` | false |
-| `delete_branch_on_merge` | true |
-| `allow_auto_merge` | true |
-
-## Branch protection / ruleset
-
-Required checks on `main`:
-
-- `pr-ci` — mod build + surface audit
-- `bot-presence-gate` — gemini, codex, sourcery posted
-- `bot-feedback-gate` — review threads resolved
-
-Enable via:
+Apply the required-check policy with:
 
 ```sh
 npm run branch-protection:apply
 ```
 
-Or import [`.github/rulesets/main-bot-gates.json`](rulesets/main-bot-gates.json) — see [`docs/GITHUB_RULESET_IMPORT.md`](../docs/GITHUB_RULESET_IMPORT.md).
+The reconciliation replaces drifted contexts with the exact two-check policy,
+removing retired `bot-presence-gate`, `qwen-code-review`, and
+`local-llm-review` contexts.
+Alternatively import
+[`.github/rulesets/main-bot-gates.json`](rulesets/main-bot-gates.json).
 
 ## Release after merge
 
-Squash-merging a PR to `main` triggers `release-apk`, which builds a signed APK and publishes a GitHub Release. See [`docs/github-release-automation.md`](../docs/github-release-automation.md).
+Merging to `main` triggers `release-apk`, which publishes `jcs2-mod.apk` and
+`jcs2-update.json`. See
+[`docs/github-release-automation.md`](../docs/github-release-automation.md).

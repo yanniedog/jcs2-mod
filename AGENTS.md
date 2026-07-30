@@ -34,3 +34,15 @@ Services / components and how to build them on Linux:
 Full APK build (`build_apk.ps1` flow, replicated on Linux): `apktool b decompiled -o unsigned.apk` -> `zipalign -f 4 unsigned.apk aligned.apk` -> `apksigner sign --ks jcs2.keystore --ks-pass pass:android --ks-key-alias jcs2local --out jcs2-mod.apk aligned.apk`. Requires `decompiled/assets/` (large proprietary base-game media, **gitignored**). Restore it from a release APK (no secret needed, `gh` has read access): `gh release download <latest jcs-mod tag> --pattern '*.apk' --dir _apk_build/base` then extract its `assets/` into `decompiled/assets/` (mirrors `scripts/ci_restore_assets.ps1`; also settable via `JCS2_BASE_APK_URL`). Output `jcs2-mod.apk` = package `modded.ycs2`.
 
 Runtime / Android emulator: a headless emulator is provisioned on Linux via `scripts/linux_android_emulator.sh` (SDK at `$HOME/android-sdk`, AVD `jcs2-emu`, `system-images;android-34;google_apis;x86_64`). Subcommands: `install` (idempotent), `boot`, `status`, `run [apk]`, `shot [png]`, `stop`. Gotchas: (1) Cloud VMs have **no `/dev/kvm` / CPU virtualization**, so it runs in software (TCG) mode (`-accel off -gpu swiftshader_indirect`) — cold boot takes several minutes, APK install ~2-3 min, and heavy 3D gameplay ("Start game") is not expected to be interactive; the mod launcher (Java/UI) and APK install/launch work. (2) This image does **not** reliably set `sys.boot_completed` under TCG — treat "`pm list packages` returns >0 and `init.svc.bootanim=stopped`" as system-ready (see the `status` subcommand). (3) The APK ships **arm64-v8a only**; the x86_64 image runs it through the built-in `libndk_translation.so` ARM bridge (its abilist includes `arm64-v8a`), so no separate arm image is needed. For real gameplay use a physical device or the Windows harness (`docs/LLM_ANDROID_EMULATOR_RUNTIME.md`).
+
+## PR review liveness policy
+
+- Required checks are exactly `pr-ci` and `bot-feedback-gate`.
+- Reviewer vendors, Qwen/local-LLM reviews, and reviewer presence are advisory and must never be added to branch protection.
+- Address every substantive review finding and resolve its thread, including advisory findings.
+- Agents run one-shot gate commands only. Do not use `--watch`, sleep/poll, or wait-for-vendor loops.
+- Open draft PRs directly against the verified default branch; feature-branch bases are forbidden.
+- After initial CI starts, run `npm run pr:arm-and-park -- --pr <n>` once; it marks drafts ready.
+- `pr:arm-and-park` exit 2 means CI is settling; keep ownership without polling. Exit 3 is actionable.
+- Never bypass the exact-default-base guard with bare `gh pr merge`; `npm run pr:merge` is guarded too.
+- Keep the existing chore and bot-authored PR exemptions.

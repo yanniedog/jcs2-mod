@@ -194,7 +194,7 @@ jobs:
             fi
           } > /tmp/cursor-review-comment.md
 
-          # Always create a fresh comment so bot-wait presence (createdAt) sees this run.
+          # Always create a fresh advisory result for this head.
           # Delete prior marker comments to avoid spam.
           old_ids="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
             --jq '.[] | select(.body | contains("<!-- cursor-auto-review -->")) | .id' || true)"

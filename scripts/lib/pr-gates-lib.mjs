@@ -4,14 +4,14 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readBotWaitStateFile } from './bot-wait-state.mjs';
 import { hasGh, ghJson, repoSlug } from './gh-pr-review-threads.mjs';
 import { gateExemptReason } from './pr-gate-exempt.mjs';
+import { fetchPrMergeMeta, gateBranchFreshMeta } from './pr-branch-sync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, '../..');
 
-export const BOT_GATE_CHECK_NAMES = ['bot-presence-gate', 'bot-feedback-gate'];
+export const BOT_GATE_CHECK_NAMES = ['bot-feedback-gate'];
 export const PR_CI_CHECK_NAME = 'pr-ci';
 
 const DEFAULT_TIMEOUT_MIN = 35;
@@ -95,23 +95,42 @@ export function resolvePrNumber(prArg) {
   return { pr: view, branch };
 }
 
-export function fetchRequiredCi(prNumber) {
-  const r = spawnSync(
-    'gh',
-    ['pr', 'checks', String(prNumber), '--required', '--json', 'name,bucket,state'],
-    { encoding: 'utf8' },
-  );
-  if (r.status === 8) {
+export function parseRequiredCiResult(result) {
+  if (result.status === 8) {
     return { ok: true, pending: true, failed: false, failedNames: [], checks: [] };
   }
-  if (r.status !== 0) {
-    const msg = (r.stderr || '').trim() || `gh pr checks exit ${r.status}`;
+  if (result.status !== 0) {
+    const msg =
+      (result.stderr || '').trim()
+      || `gh pr checks exit ${result.status}`;
     if (/no checks reported/i.test(msg) || /no required checks reported/i.test(msg)) {
-      return { ok: true, pending: false, failed: false, failedNames: [], checks: [] };
+      return {
+        ok: true,
+        pending: true,
+        missing: true,
+        failed: false,
+        failedNames: [],
+        checks: [],
+      };
     }
     return { ok: false, error: msg };
   }
-  const checks = JSON.parse(r.stdout || '[]');
+  let checks;
+  try {
+    checks = JSON.parse(result.stdout || '[]');
+  } catch (error) {
+    return { ok: false, error: `Invalid required-check JSON: ${error.message}` };
+  }
+  if (!Array.isArray(checks) || checks.length === 0) {
+    return {
+      ok: true,
+      pending: true,
+      missing: true,
+      failed: false,
+      failedNames: [],
+      checks: [],
+    };
+  }
   let pending = false;
   let failed = false;
   const failedNames = [];
@@ -129,6 +148,15 @@ export function fetchRequiredCi(prNumber) {
     }
   }
   return { ok: true, pending, failed, failedNames, checks };
+}
+
+export function fetchRequiredCi(prNumber) {
+  const result = spawnSync(
+    'gh',
+    ['pr', 'checks', String(prNumber), '--required', '--json', 'name,bucket,state'],
+    { encoding: 'utf8' },
+  );
+  return parseRequiredCiResult(result);
 }
 
 export function fetchNamedChecks(prNumber, names) {
@@ -162,8 +190,7 @@ function checkBucketPass(c) {
   return false;
 }
 
-export function gateCiRequired(prNumber) {
-  const ci = fetchRequiredCi(prNumber);
+export function gateCiRequiredResult(ci) {
   if (!ci.ok) {
     return { id: 'ci-required', pass: false, detail: ci.error, action: 'Fix gh auth or repo access; run gh pr checks <n>' };
   }
@@ -172,18 +199,25 @@ export function gateCiRequired(prNumber) {
       id: 'ci-required',
       pass: false,
       detail: `Failed: ${ci.failedNames.join(', ')}`,
-      action: 'Fix failing required checks; gh pr checks <n> --watch',
+      action: 'Fix failing required checks; re-run gh pr checks <n>',
     };
   }
   if (ci.pending) {
     return {
       id: 'ci-required',
       pass: false,
-      detail: 'Required checks still pending',
-      action: 'Wait for CI; gh pr checks <n> --watch',
+      pending: true,
+      detail: ci.missing
+        ? 'Required checks pending: no required contexts have reported on this head yet'
+        : 'Required checks still pending',
+      action: 'Let CI finish, then re-run gh pr checks <n>',
     };
   }
   return { id: 'ci-required', pass: true, detail: 'All required checks passed' };
+}
+
+export function gateCiRequired(prNumber) {
+  return gateCiRequiredResult(fetchRequiredCi(prNumber));
 }
 
 export function gateGithubBotChecks(prNumber) {
@@ -193,7 +227,7 @@ export function gateGithubBotChecks(prNumber) {
       id: 'github-bot-gates',
       pass: false,
       detail: error,
-      action: 'Ensure GitHub Actions workflows pr-bot-presence-gate and pr-bot-feedback-check ran',
+      action: 'Ensure the GitHub Actions workflow pr-bot-feedback-check ran',
     };
   }
   if (skipped || !BOT_GATE_CHECK_NAMES.some((name) => found[name])) {
@@ -206,8 +240,6 @@ export function gateGithubBotChecks(prNumber) {
   }
   const parts = [];
   let pass = true;
-  let botPresencePass = false;
-  let botPresenceCompletedAt = null;
   for (const name of BOT_GATE_CHECK_NAMES) {
     const c = found[name];
     if (!c) {
@@ -218,10 +250,6 @@ export function gateGithubBotChecks(prNumber) {
     const ok = checkBucketPass(c);
     if (ok === true) {
       parts.push(`${name}: pass`);
-      if (name === 'bot-presence-gate') {
-        botPresencePass = true;
-        botPresenceCompletedAt = c.completedAt || null;
-      }
     } else if (ok === false) {
       parts.push(`${name}: ${c.bucket || c.state}`);
       pass = false;
@@ -234,11 +262,9 @@ export function gateGithubBotChecks(prNumber) {
     id: 'github-bot-gates',
     pass,
     detail: parts.join('; '),
-    botPresencePass,
-    botPresenceCompletedAt,
     action: pass
       ? undefined
-      : 'Wait for bot-presence-gate and bot-feedback-gate on GitHub (branch protection)',
+      : 'Wait for bot-feedback-gate on GitHub',
   };
 }
 
@@ -258,7 +284,7 @@ export function runNodeScript(relPath, extraArgs = [], { env: envOverrides, maxB
   };
 }
 
-export function gateWaitForBots(prNumber, githubBotGate) {
+export function gateWaitForBots(prNumber) {
   const exempt = gateExemptReason(prNumber);
   if (exempt) {
     return {
@@ -267,19 +293,6 @@ export function gateWaitForBots(prNumber, githubBotGate) {
       detail: `Skipped (${exempt} — human bot review not required)`,
       skipped: true,
     };
-  }
-  if (githubBotGate?.botPresencePass) {
-    const state = readBotWaitStateFile(prNumber, REPO_ROOT);
-    const anchorMs = new Date(state?.anchor || '').getTime();
-    const gateMs = new Date(githubBotGate.botPresenceCompletedAt || '').getTime();
-    if (!Number.isFinite(anchorMs) || (Number.isFinite(gateMs) && anchorMs <= gateMs)) {
-      return {
-        id: 'wait-for-bots',
-        pass: true,
-        detail: 'Bot wait satisfied by green GitHub bot-presence-gate',
-        exitCode: 0,
-      };
-    }
   }
   const { exitCode, stderr, stdout } = runNodeScript('wait_for_bots.mjs', ['--pr', String(prNumber)]);
   if (exitCode === 0) {
@@ -293,7 +306,7 @@ export function gateWaitForBots(prNumber, githubBotGate) {
     exitCode,
     action:
       exitCode === 2
-        ? `npm run wait-for-bots -- --watch --pr ${prNumber}`
+        ? `Re-run npm run wait-for-bots -- --pr ${prNumber} after CI settles`
         : `npm run wait-for-bots -- --pr ${prNumber} (exit 1 = missing bots or error — do not merge)`,
   };
 }
@@ -326,48 +339,23 @@ export function gateBotFeedback(prNumber) {
   };
 }
 
-function classifyBranchState(meta) {
-  const ms = meta?.mergeStateStatus || 'UNKNOWN';
-  const mergeable = meta?.mergeable;
-  if (ms === 'DIRTY' || mergeable === 'CONFLICTING') {
-    return { status: 'conflict', behind: false, detail: 'merge conflict — rebase onto origin/main' };
-  }
-  if (ms === 'BEHIND') {
-    return { status: 'behind', behind: true, detail: 'branch behind base — update with gh pr update-branch' };
-  }
-  if (ms === 'CLEAN' || ms === 'UNSTABLE' || mergeable === 'MERGEABLE') {
-    return { status: 'current', behind: false, detail: 'branch up to date with base (or mergeable)' };
-  }
-  return { status: 'unknown', behind: false, detail: `merge state ${ms}` };
+export function gateShipCloseoutSubgates(waitGate, feedbackGate) {
+  const pass = waitGate.pass && feedbackGate.pass;
+  const waiting = !pass && waitGate.exitCode === 2 && feedbackGate.pass;
+  return {
+    id: 'ship-closeout-subgates',
+    pass,
+    exitCode: pass ? 0 : waiting ? 2 : 1,
+    detail: pass
+      ? 'Same checks ship:closeout:strict runs on topic branches are clear'
+      : 'ship:closeout:strict remains pending until wait and feedback gates pass',
+    action: pass ? undefined : 'npm run ship:closeout:strict after the gates above settle',
+  };
 }
 
 export function gateBranchFresh(prNumber) {
   try {
-    const meta = ghJson([
-      'pr',
-      'view',
-      String(prNumber),
-      '--json',
-      'number,headRefName,mergeable,mergeStateStatus',
-    ]);
-    const state = classifyBranchState(meta);
-    if (state.status === 'conflict') {
-      return {
-        id: 'branch-fresh',
-        pass: false,
-        detail: state.detail,
-        action: `Resolve conflicts on ${meta.headRefName}; gh pr update-branch ${prNumber}`,
-      };
-    }
-    if (state.behind) {
-      return {
-        id: 'branch-fresh',
-        pass: false,
-        detail: state.detail,
-        action: `gh pr update-branch ${prNumber}`,
-      };
-    }
-    return { id: 'branch-fresh', pass: true, detail: state.detail || 'Branch current with base' };
+    return gateBranchFreshMeta(fetchPrMergeMeta(prNumber));
   } catch (e) {
     return { id: 'branch-fresh', pass: false, detail: e.message };
   }
@@ -392,8 +380,9 @@ export function evaluateGates(prNumber) {
   const branchFresh = gateBranchFresh(prNumber);
   const ci = gateCiRequired(prNumber);
   const ghBot = gateGithubBotChecks(prNumber);
-  const wait = gateWaitForBots(prNumber, ghBot);
+  const wait = gateWaitForBots(prNumber);
   const feedback = gateBotFeedback(prNumber);
+  const closeout = gateShipCloseoutSubgates(wait, feedback);
 
   const gates = [
     { id: 'gh-auth', pass: true, detail: 'gh available' },
@@ -402,6 +391,7 @@ export function evaluateGates(prNumber) {
     ghBot,
     wait,
     feedback,
+    closeout,
   ];
 
   return {

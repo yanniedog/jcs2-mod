@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * Apply branch protection on main requiring mod CI + bot merge gates.
+ * Apply branch protection on main requiring mod CI + feedback resolution.
  *
  * Usage: npm run branch-protection:apply [-- --branch main] [-- --dry-run]
  */
 import { spawnSync } from 'node:child_process';
-import { PR_CI_CHECK_NAME, BOT_GATE_CHECK_NAMES } from './lib/pr-gates-lib.mjs';
-
-const REQUIRED_CHECKS = [PR_CI_CHECK_NAME, ...BOT_GATE_CHECK_NAMES];
+import {
+  REQUIRED_CHECKS,
+  reconcileRequiredCheckContexts,
+} from './lib/pr-required-check-policy.mjs';
 const GH_TIMEOUT_MS = 120_000;
 
 function parseArgs(argv) {
@@ -31,11 +32,6 @@ function ghJson(args, { allow404 = false } = {}) {
     throw new Error(msg || `gh exit ${r.status}`);
   }
   return r.stdout.trim() ? JSON.parse(r.stdout) : null;
-}
-
-function mergeCheckContexts(existingContexts, requiredChecks) {
-  const merged = [...(existingContexts || []), ...requiredChecks];
-  return [...new Set(merged.filter(Boolean))];
 }
 
 function buildProtectionPayload(existing, mergedContexts) {
@@ -116,7 +112,7 @@ function main() {
   }
 
   const existingContexts = existing?.required_status_checks?.contexts || [];
-  const mergedContexts = mergeCheckContexts(existingContexts, REQUIRED_CHECKS);
+  const mergedContexts = reconcileRequiredCheckContexts(existingContexts);
   const payload = buildProtectionPayload(existing, mergedContexts);
 
   if (args.dryRun) {

@@ -3,7 +3,7 @@
 The repository has GitHub Actions workflows:
 
 - `pr-ci`: runs on pull requests — Rust/native/smali build + mod surface audit (required check: **`pr-ci`**).
-- `pr-bot-presence-gate` / `pr-bot-feedback-check`: bot QA gates (required checks: **`bot-presence-gate`**, **`bot-feedback-gate`**). See [`WORKFLOW.md`](../WORKFLOW.md).
+- `pr-bot-feedback-check`: required review-thread closure gate (**`bot-feedback-gate`**). Reviewer presence is advisory. See [`WORKFLOW.md`](../WORKFLOW.md).
 - `release-apk`: runs after a pull request is **squash-merged** into `main` and creates a signed APK plus a GitHub Release.
 
 ## Large APK hosting and app updates

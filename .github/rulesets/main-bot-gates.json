@@ -1,5 +1,5 @@
 {
-  "name": "main — mod CI + bot gates",
+  "name": "main — mod CI + feedback gate",
   "target": "branch",
   "source_type": "Repository",
   "enforcement": "active",
@@ -51,10 +51,6 @@
           },
           {
             "context": "bot-feedback-gate",
-            "integration_id": 15368
-          },
-          {
-            "context": "bot-presence-gate",
             "integration_id": 15368
           }
         ]

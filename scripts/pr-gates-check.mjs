@@ -47,9 +47,9 @@ async function main() {
 
 Gates enforced:
   branch-fresh             PR branch up to date with main
-  ci-required              Required GitHub checks green (pr-ci + bot gates when protection active)
-  github-bot-gates         bot-presence-gate + bot-feedback-gate when reported
-  wait-for-bots            npm run wait-for-bots -- --pr N (exit 0)
+  ci-required              Required GitHub checks green (pr-ci + bot-feedback-gate)
+  github-bot-gates         bot-feedback-gate when reported
+  wait-for-bots            one-shot required-CI settlement check (reviewers advisory)
   pr-bot-feedback-check    npm run pr:bot-feedback-check -- --pr N (exit 0)`);
     process.exit(0);
   }
