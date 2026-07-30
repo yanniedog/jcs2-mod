@@ -18,7 +18,9 @@ export function classifyGateFailure(gate) {
   if (!gate || gate.pass) return 'ok';
   if (ALWAYS_ACTIONABLE.has(gate.id)) return 'actionable';
   if (gate.id === 'ci-required') {
-    return /pending/i.test(gate.detail || '') ? 'waiting' : 'actionable';
+    return gate.pending || /pending|not reported/i.test(gate.detail || '')
+      ? 'waiting'
+      : 'actionable';
   }
   if (gate.id === 'github-bot-gates') {
     return /not reported yet|pending|in_progress|queued/i.test(gate.detail || '')

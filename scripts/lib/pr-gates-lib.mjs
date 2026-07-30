@@ -95,23 +95,42 @@ export function resolvePrNumber(prArg) {
   return { pr: view, branch };
 }
 
-export function fetchRequiredCi(prNumber) {
-  const r = spawnSync(
-    'gh',
-    ['pr', 'checks', String(prNumber), '--required', '--json', 'name,bucket,state'],
-    { encoding: 'utf8' },
-  );
-  if (r.status === 8) {
+export function parseRequiredCiResult(result) {
+  if (result.status === 8) {
     return { ok: true, pending: true, failed: false, failedNames: [], checks: [] };
   }
-  if (r.status !== 0) {
-    const msg = (r.stderr || '').trim() || `gh pr checks exit ${r.status}`;
+  if (result.status !== 0) {
+    const msg =
+      (result.stderr || '').trim()
+      || `gh pr checks exit ${result.status}`;
     if (/no checks reported/i.test(msg) || /no required checks reported/i.test(msg)) {
-      return { ok: true, pending: false, failed: false, failedNames: [], checks: [] };
+      return {
+        ok: true,
+        pending: true,
+        missing: true,
+        failed: false,
+        failedNames: [],
+        checks: [],
+      };
     }
     return { ok: false, error: msg };
   }
-  const checks = JSON.parse(r.stdout || '[]');
+  let checks;
+  try {
+    checks = JSON.parse(result.stdout || '[]');
+  } catch (error) {
+    return { ok: false, error: `Invalid required-check JSON: ${error.message}` };
+  }
+  if (!Array.isArray(checks) || checks.length === 0) {
+    return {
+      ok: true,
+      pending: true,
+      missing: true,
+      failed: false,
+      failedNames: [],
+      checks: [],
+    };
+  }
   let pending = false;
   let failed = false;
   const failedNames = [];
@@ -129,6 +148,15 @@ export function fetchRequiredCi(prNumber) {
     }
   }
   return { ok: true, pending, failed, failedNames, checks };
+}
+
+export function fetchRequiredCi(prNumber) {
+  const result = spawnSync(
+    'gh',
+    ['pr', 'checks', String(prNumber), '--required', '--json', 'name,bucket,state'],
+    { encoding: 'utf8' },
+  );
+  return parseRequiredCiResult(result);
 }
 
 export function fetchNamedChecks(prNumber, names) {
@@ -162,8 +190,7 @@ function checkBucketPass(c) {
   return false;
 }
 
-export function gateCiRequired(prNumber) {
-  const ci = fetchRequiredCi(prNumber);
+export function gateCiRequiredResult(ci) {
   if (!ci.ok) {
     return { id: 'ci-required', pass: false, detail: ci.error, action: 'Fix gh auth or repo access; run gh pr checks <n>' };
   }
@@ -179,11 +206,18 @@ export function gateCiRequired(prNumber) {
     return {
       id: 'ci-required',
       pass: false,
-      detail: 'Required checks still pending',
+      pending: true,
+      detail: ci.missing
+        ? 'Required checks pending: no required contexts have reported on this head yet'
+        : 'Required checks still pending',
       action: 'Let CI finish, then re-run gh pr checks <n>',
     };
   }
   return { id: 'ci-required', pass: true, detail: 'All required checks passed' };
+}
+
+export function gateCiRequired(prNumber) {
+  return gateCiRequiredResult(fetchRequiredCi(prNumber));
 }
 
 export function gateGithubBotChecks(prNumber) {

@@ -7,7 +7,11 @@ import {
 } from './lib/pr-arm-and-park-lib.mjs';
 import { markPrReady, shouldMarkReady } from './lib/pr-branch-sync.mjs';
 import { evaluateDefaultBase } from './lib/pr-base-guard.mjs';
-import { gateShipCloseoutSubgates } from './lib/pr-gates-lib.mjs';
+import {
+  gateCiRequiredResult,
+  gateShipCloseoutSubgates,
+  parseRequiredCiResult,
+} from './lib/pr-gates-lib.mjs';
 
 assert.equal(evaluateDefaultBase('main', 'main').covered, true);
 assert.equal(evaluateDefaultBase('feature/base', 'main').covered, false);
@@ -20,6 +24,24 @@ assert.equal(
   classifyGateFailure({ id: 'ci-required', pass: false, detail: 'Failed: test' }),
   'actionable',
 );
+const missingRequiredChecks = parseRequiredCiResult({
+  status: 1,
+  stderr: 'no required checks reported on the current head',
+  stdout: '',
+});
+assert.equal(missingRequiredChecks.pending, true);
+assert.equal(missingRequiredChecks.missing, true);
+assert.equal(
+  classifyGateFailure(gateCiRequiredResult(missingRequiredChecks)),
+  'waiting',
+);
+const emptyRequiredChecks = parseRequiredCiResult({
+  status: 0,
+  stderr: '',
+  stdout: '[]',
+});
+assert.equal(emptyRequiredChecks.pending, true);
+assert.equal(emptyRequiredChecks.missing, true);
 assert.equal(
   classifyGateFailure({ id: 'pr-bot-feedback-check', pass: false }),
   'actionable',
