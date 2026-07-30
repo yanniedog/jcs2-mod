@@ -14,19 +14,23 @@ be required. Branches must be up to date and conversations must be resolved.
 
 ## Arm and park
 
-After the initial draft CI run starts, mark the PR ready and run:
+After the initial draft CI run starts, run:
 
 ```sh
 npm run pr:arm-and-park -- --pr <n>
 ```
 
-The command verifies that the PR targets the repository's exact default branch,
-syncs it when safely behind, arms squash auto-merge, and returns once:
+The command marks the PR ready, verifies that it targets the repository's exact
+default branch, syncs it when safely behind, arms squash auto-merge, and
+returns once:
 
 - exit 0: gates green;
 - exit 2: required CI still settling;
 - exit 3: actionable failure;
 - exit 1: hard tooling or authentication error.
+
+A PR that merges while auto-merge is being armed returns success. An
+unexpected closed-without-merge PR remains actionable.
 
 `npm run pr:merge -- --pr <n>` has the same default-base guard. A feature-branch
 base is refused because it can bypass required checks. Never use a bare

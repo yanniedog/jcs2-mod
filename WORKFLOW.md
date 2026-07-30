@@ -50,20 +50,23 @@ Do not run agent `--watch`, sleep/poll, or wait-for-vendor loops.
 
 ## 5. Arm and park
 
-After initial CI starts, mark the draft ready and run:
+After initial CI starts, run:
 
 ```sh
 npm run pr:arm-and-park -- --pr <n>
 ```
 
-This one-shot command fails closed unless the PR targets the verified default
-branch, safely syncs a behind branch, arms squash auto-merge with head-branch
-deletion, and classifies the remaining state:
+This one-shot command marks a draft ready, fails closed unless the PR targets
+the verified default branch, safely syncs a behind branch, arms squash
+auto-merge with head-branch deletion, and classifies the remaining state:
 
 - exit 0 — gates green;
 - exit 2 — required CI is still settling; keep ownership without polling;
 - exit 3 — fix CI, conflicts, or review threads, then run it once again;
 - exit 1 — hard tooling or authentication error.
+
+If GitHub merges the PR while the command is arming auto-merge, that terminal
+state is success. An unexpected closed-without-merge state remains actionable.
 
 `npm run pr:merge -- --pr <n>` enforces the same exact-default-base guard.
 Never route around either guard with a hand-written `gh pr merge` command.

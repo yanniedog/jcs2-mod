@@ -42,7 +42,7 @@ Runtime / Android emulator: a headless emulator is provisioned on Linux via `scr
 - Address every substantive review finding and resolve its thread, including advisory findings.
 - Agents run one-shot gate commands only. Do not use `--watch`, sleep/poll, or wait-for-vendor loops.
 - Open draft PRs directly against the verified default branch; feature-branch bases are forbidden.
-- After initial CI starts, mark ready and run `npm run pr:arm-and-park -- --pr <n>` once.
+- After initial CI starts, run `npm run pr:arm-and-park -- --pr <n>` once; it marks drafts ready.
 - `pr:arm-and-park` exit 2 means CI is settling; keep ownership without polling. Exit 3 is actionable.
 - Never bypass the exact-default-base guard with bare `gh pr merge`; `npm run pr:merge` is guarded too.
 - Keep the existing chore and bot-authored PR exemptions.

@@ -7,7 +7,11 @@ import { mergePullRequest } from './pr-merge.mjs';
 
 const GH_TIMEOUT_MS = 120_000;
 const PR_VIEW_FIELDS =
-  'number,state,headRefName,baseRefName,mergeable,mergeStateStatus,autoMergeRequest';
+  'number,state,isDraft,headRefName,baseRefName,mergeable,mergeStateStatus,autoMergeRequest';
+
+export function shouldMarkReady(meta) {
+  return meta?.state === 'OPEN' && Boolean(meta.isDraft);
+}
 
 export function classifyBranchState(meta) {
   const mergeState = meta?.mergeStateStatus || 'UNKNOWN';
@@ -56,9 +60,9 @@ export function isAutoMergeEnabled(meta) {
   return Boolean(meta?.autoMergeRequest?.enabledAt);
 }
 
-export function fetchPrMergeMeta(prNumber) {
+export function fetchPrMergeMeta(prNumber, { requireOpen = true } = {}) {
   const view = ghJson(['pr', 'view', String(prNumber), '--json', PR_VIEW_FIELDS]);
-  if (view.state !== 'OPEN') {
+  if (requireOpen && view.state !== 'OPEN') {
     throw new Error(`PR #${prNumber} is not open (state=${view.state})`);
   }
   return view;
@@ -90,6 +94,35 @@ function ghUpdateBranch(prNumber, { dryRun = false } = {}) {
     ok: result.status === 0,
     stdout: (result.stdout || '').trim(),
     stderr: (result.stderr || '').trim(),
+    exitCode: result.status ?? 1,
+  };
+}
+
+export function markPrReady(prNumber, { dryRun = false } = {}) {
+  const args = ['pr', 'ready', String(prNumber)];
+  if (dryRun) {
+    return { ok: true, action: 'skipped', detail: `gh ${args.join(' ')}`, exitCode: 0 };
+  }
+  const result = spawnSync('gh', args, { encoding: 'utf8', timeout: GH_TIMEOUT_MS });
+  if (result.error?.code === 'ETIMEDOUT') {
+    return {
+      ok: false,
+      action: 'failed',
+      detail: `gh timed out after ${GH_TIMEOUT_MS}ms`,
+      exitCode: 1,
+    };
+  }
+  if (result.error) {
+    return { ok: false, action: 'failed', detail: result.error.message, exitCode: 1 };
+  }
+  return {
+    ok: result.status === 0,
+    action: result.status === 0 ? 'ready' : 'failed',
+    detail: (
+      result.stderr
+      || result.stdout
+      || (result.status === 0 ? 'PR marked ready' : 'gh pr ready failed')
+    ).trim(),
     exitCode: result.status ?? 1,
   };
 }
@@ -184,11 +217,34 @@ export function progressPullRequest(
   prNumber,
   { dryRun = false, syncBranch = true, enableAuto = true } = {},
 ) {
-  const meta = fetchPrMergeMeta(prNumber);
+  let meta = fetchPrMergeMeta(prNumber);
+  const ready = shouldMarkReady(meta)
+    ? markPrReady(prNumber, { dryRun })
+    : {
+        ok: true,
+        action: 'skipped',
+        detail: 'PR already ready for review',
+        exitCode: 0,
+      };
+  if (!ready.ok) {
+    return {
+      prNumber,
+      headRefName: meta.headRefName,
+      ready,
+      sync: null,
+      autoMerge: null,
+      blocked: true,
+      ok: false,
+    };
+  }
+  if (ready.action === 'ready') {
+    meta = fetchPrMergeMeta(prNumber);
+  }
   const state = classifyBranchState(meta);
   const out = {
     prNumber,
     headRefName: meta.headRefName,
+    ready,
     branchState: state,
     sync: null,
     autoMerge: null,

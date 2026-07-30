@@ -28,6 +28,9 @@ export function classifyGateFailure(gate) {
   if (gate.id === 'wait-for-bots') {
     return gate.exitCode === 2 ? 'waiting' : 'actionable';
   }
+  if (gate.id === 'ship-closeout-subgates') {
+    return gate.exitCode === 2 ? 'waiting' : 'actionable';
+  }
   return 'actionable';
 }
 
@@ -37,6 +40,39 @@ export function classifyWorkMode(gatesResult) {
   const waiting = failing.filter((gate) => classifyGateFailure(gate) === 'waiting');
   const mode = actionable.length ? 'actionable' : waiting.length ? 'waiting' : 'ready';
   return { mode, actionable, waiting, gates: gatesResult.gates || [] };
+}
+
+export function classifyPostProgressState(meta, prNumber) {
+  if (!meta || meta.state === 'OPEN') return null;
+  if (meta.state === 'MERGED') {
+    return {
+      mode: 'ready',
+      merged: true,
+      classification: {
+        mode: 'ready',
+        actionable: [],
+        waiting: [],
+        gates: [{
+          id: 'terminal-state',
+          pass: true,
+          detail: `PR #${prNumber} merged while auto-merge was being armed`,
+        }],
+      },
+    };
+  }
+  return {
+    mode: 'actionable',
+    merged: false,
+    classification: {
+      mode: 'actionable',
+      actionable: [{
+        id: 'branch-fresh',
+        pass: false,
+        detail: `PR #${prNumber} changed state unexpectedly (${meta.state})`,
+      }],
+      waiting: [],
+    },
+  };
 }
 
 export function armAndParkOnce(prNumber, opts = {}) {
@@ -66,6 +102,31 @@ export function armAndParkOnce(prNumber, opts = {}) {
     syncBranch: !opts.skipSync,
     enableAuto: !opts.skipArm,
   });
+
+  let postProgress = null;
+  try {
+    postProgress = fetchPrMergeMeta(prNumber, { requireOpen: false });
+  } catch {
+    // Gate evaluation below reports a hard API/auth failure if the PR is still open.
+  }
+  const terminal = classifyPostProgressState(postProgress, prNumber);
+  if (terminal?.merged) {
+    return {
+      ...terminal,
+      progression,
+      baseGuard,
+      autoMergeArmed: progression.autoMerge?.ok === true,
+    };
+  }
+  if (terminal) {
+    return {
+      ...terminal,
+      progression,
+      baseGuard,
+      autoMergeArmed: false,
+    };
+  }
+
   if (progression.blocked) {
     return {
       mode: 'actionable',
@@ -103,7 +164,7 @@ export function armAndParkOnce(prNumber, opts = {}) {
 
   const gates = evaluateGates(prNumber);
   const classification = classifyWorkMode(gates);
-  let refreshed = meta;
+  let refreshed = postProgress || meta;
   try {
     refreshed = fetchPrMergeMeta(prNumber);
   } catch {

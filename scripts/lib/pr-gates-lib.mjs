@@ -305,6 +305,20 @@ export function gateBotFeedback(prNumber) {
   };
 }
 
+export function gateShipCloseoutSubgates(waitGate, feedbackGate) {
+  const pass = waitGate.pass && feedbackGate.pass;
+  const waiting = !pass && waitGate.exitCode === 2 && feedbackGate.pass;
+  return {
+    id: 'ship-closeout-subgates',
+    pass,
+    exitCode: pass ? 0 : waiting ? 2 : 1,
+    detail: pass
+      ? 'Same checks ship:closeout:strict runs on topic branches are clear'
+      : 'ship:closeout:strict remains pending until wait and feedback gates pass',
+    action: pass ? undefined : 'npm run ship:closeout:strict after the gates above settle',
+  };
+}
+
 export function gateBranchFresh(prNumber) {
   try {
     return gateBranchFreshMeta(fetchPrMergeMeta(prNumber));
@@ -334,6 +348,7 @@ export function evaluateGates(prNumber) {
   const ghBot = gateGithubBotChecks(prNumber);
   const wait = gateWaitForBots(prNumber);
   const feedback = gateBotFeedback(prNumber);
+  const closeout = gateShipCloseoutSubgates(wait, feedback);
 
   const gates = [
     { id: 'gh-auth', pass: true, detail: 'gh available' },
@@ -342,6 +357,7 @@ export function evaluateGates(prNumber) {
     ghBot,
     wait,
     feedback,
+    closeout,
   ];
 
   return {
