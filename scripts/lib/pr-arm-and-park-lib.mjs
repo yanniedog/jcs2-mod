@@ -84,6 +84,10 @@ export function progressionFailureDetail(progression) {
     || 'PR progression failed';
 }
 
+export function progressionAutoMergeSucceeded(progression) {
+  return progression?.autoMerge?.ok === true;
+}
+
 export function armAndParkOnce(prNumber, opts = {}) {
   let meta;
   try {
@@ -131,7 +135,7 @@ export function armAndParkOnce(prNumber, opts = {}) {
       ...terminal,
       progression,
       baseGuard,
-      autoMergeArmed: progression?.autoMerge?.ok === true,
+      autoMergeArmed: progressionAutoMergeSucceeded(progression),
     };
   }
   if (terminal) {
@@ -213,6 +217,6 @@ export function armAndParkOnce(prNumber, opts = {}) {
     baseGuard,
     autoMergeArmed:
       isAutoMergeEnabled(refreshed)
-      || (!opts.dryRun && progression.autoMerge?.ok === true),
+      || (!opts.dryRun && progressionAutoMergeSucceeded(progression)),
   };
 }

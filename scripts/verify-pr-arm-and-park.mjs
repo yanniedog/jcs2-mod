@@ -4,14 +4,14 @@ import {
   classifyGateFailure,
   classifyPostProgressState,
   classifyWorkMode,
+  progressionAutoMergeSucceeded,
   progressionFailureDetail,
 } from './lib/pr-arm-and-park-lib.mjs';
 import { markPrReady, shouldMarkReady } from './lib/pr-branch-sync.mjs';
 import { evaluateDefaultBase } from './lib/pr-base-guard.mjs';
 import {
-  gateCiRequiredResult,
+  fetchRequiredCi,
   gateShipCloseoutSubgates,
-  parseRequiredCiResult,
 } from './lib/pr-gates-lib.mjs';
 
 assert.equal(evaluateDefaultBase('main', 'main').covered, true);
@@ -34,24 +34,6 @@ assert.equal(
   }),
   'waiting',
 );
-const missingRequiredChecks = parseRequiredCiResult({
-  status: 1,
-  stderr: 'no required checks reported on the current head',
-  stdout: '',
-});
-assert.equal(missingRequiredChecks.pending, true);
-assert.equal(missingRequiredChecks.missing, true);
-assert.equal(
-  classifyGateFailure(gateCiRequiredResult(missingRequiredChecks)),
-  'waiting',
-);
-const emptyRequiredChecks = parseRequiredCiResult({
-  status: 0,
-  stderr: '',
-  stdout: '[]',
-});
-assert.equal(emptyRequiredChecks.pending, true);
-assert.equal(emptyRequiredChecks.missing, true);
 assert.equal(
   classifyGateFailure({ id: 'pr-bot-feedback-check', pass: false }),
   'actionable',
@@ -101,6 +83,13 @@ assert.equal(
     sync: null,
   }),
   'gh pr ready failed: auth denied',
+);
+assert.equal(progressionAutoMergeSucceeded(null), false);
+assert.equal(progressionAutoMergeSucceeded({ autoMerge: { ok: true } }), true);
+assert.match(
+  fetchRequiredCi.toString(),
+  /fetchRequiredCheckState/,
+  'required checks must be evaluated against the exact current PR head',
 );
 assert.deepEqual(
   markPrReady(7, { dryRun: true }),

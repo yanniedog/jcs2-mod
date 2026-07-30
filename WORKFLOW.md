@@ -35,7 +35,8 @@ thread, regardless of which reviewer posted them.
 `bot-feedback-gate` uses one concurrency lane per PR. New head or review events
 do not cancel the active evaluation, because GitHub can select a cancelled run
 as the required context. The lane is not split by head SHA and does not use
-`queue:max`.
+`queue:max`. Each run is single-shot with a five-minute timeout, and stale
+review events for a closed PR exit successfully without auditing it.
 
 ## 4. One-shot local checks
 
@@ -50,6 +51,11 @@ npm run pr:gates:check -- --pr <n>
 With the default policy, `wait-for-bots` checks only that required CI has
 settled. `--require-bots <list>` is available for an owner-requested diagnostic,
 but its result is not part of merge policy.
+
+Gate aggregation reads the required contexts from live branch
+protection/rules, then evaluates the newest check-run or commit-status
+observation bound to the exact current PR head. A context that has not reported
+on that head is pending, never implicitly successful.
 
 Do not run agent `--watch`, sleep/poll, or wait-for-vendor loops.
 
