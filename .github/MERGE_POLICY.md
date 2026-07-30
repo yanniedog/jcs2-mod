@@ -11,13 +11,17 @@ The required contexts are exactly:
 
 Reviewer-vendor, Qwen/local-LLM, and presence checks are advisory and must not
 be required. Branches must be up to date and conversations must be resolved.
-The feedback workflow groups concurrency by PR and does not split lanes by head
-SHA or use `queue:max`. The active evaluation is not cancelled because GitHub
-can select a cancelled run as the required context. Runs are single-shot with a
-five-minute timeout; closed-PR stale events pass without re-auditing.
+The feedback workflow has no shared concurrency group because GitHub can
+replace an older pending run even with cancellation disabled. Runs are
+single-shot with a five-minute timeout, react to created, edited, and deleted
+review comments, and retry a reply-resolution race at most four times five
+seconds apart. Closed-PR stale events pass without re-auditing; PR-state and
+review API failures exit 2 for rerun.
 
-Gate aggregation derives required contexts from live protection/rules and
-selects the newest observation from current-head PR checks, check-runs, and
+Gate aggregation derives required contexts from live protection/rules,
+preserves configured checks if either policy API is unavailable, retains names
+reported by `gh pr checks --required`, and enforces any app/integration binding.
+It selects the newest observation from current-head PR checks, check-runs, and
 commit statuses. Missing current-head contexts remain pending.
 
 ## Arm and park

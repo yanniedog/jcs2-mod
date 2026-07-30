@@ -35,12 +35,11 @@ function ghJson(args, { allow404 = false } = {}) {
 }
 
 function buildProtectionPayload(existing, mergedContexts) {
-  const strict = existing?.required_status_checks?.strict ?? true;
   const enforceAdmins =
     typeof existing?.enforce_admins?.enabled === 'boolean' ? existing.enforce_admins.enabled : true;
 
   const payload = {
-    required_status_checks: { strict, contexts: mergedContexts },
+    required_status_checks: { strict: true, contexts: mergedContexts },
     enforce_admins: enforceAdmins,
     required_pull_request_reviews: null,
     restrictions: existing?.restrictions ?? null,
