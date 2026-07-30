@@ -11,6 +11,9 @@ The required contexts are exactly:
 
 Reviewer-vendor, Qwen/local-LLM, and presence checks are advisory and must not
 be required. Branches must be up to date and conversations must be resolved.
+The feedback workflow groups concurrency by PR and does not split lanes by head
+SHA or use `queue:max`. The active evaluation is not cancelled because GitHub
+can select a cancelled run as the required context.
 
 ## Arm and park
 
@@ -23,6 +26,10 @@ npm run pr:arm-and-park -- --pr <n>
 The command marks the PR ready, verifies that it targets the repository's exact
 default branch, syncs it when safely behind, arms squash auto-merge, and
 returns once:
+
+Only the explicit arm and guarded merge entrypoints may request draft
+promotion. A failed readiness transition is reported as a hard error rather
+than being mislabeled as a branch-freshness problem.
 
 - exit 0: gates green;
 - exit 2: required CI still settling;

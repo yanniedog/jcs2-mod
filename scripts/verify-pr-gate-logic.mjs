@@ -76,6 +76,26 @@ const rulesetChecks =
     ?.parameters?.required_status_checks?.map((check) => check.context) || [];
 expectArray('ruleset required checks', rulesetChecks, REQUIRED_CHECKS);
 
+const feedbackWorkflow = readFileSync(
+  new URL('../.github/workflows/pr-bot-feedback-check.yml', import.meta.url),
+  'utf8',
+);
+const feedbackConcurrencyGroup = feedbackWorkflow
+  .split(/\r?\n/)
+  .find((line) => /^\s*group:/.test(line));
+if (!feedbackConcurrencyGroup?.includes('github.event.pull_request.number')) {
+  failures.push('feedback workflow concurrency must group by PR number');
+}
+if (/head\.sha|github\.sha/.test(feedbackConcurrencyGroup || '')) {
+  failures.push('feedback workflow concurrency must not include a head SHA');
+}
+if (!/^\s*cancel-in-progress:\s*false\s*$/m.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must let the active required check finish');
+}
+if (/^\s*queue\s*:/m.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must not use queue:max serialization');
+}
+
 for (const [name, t, expected] of cases) {
   const got = classifyThreads([t]).length;
   if (got !== expected) failures.push(`${name}: got ${got} violations, expected ${expected}`);

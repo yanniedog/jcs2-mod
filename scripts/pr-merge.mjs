@@ -66,7 +66,11 @@ The command fails closed unless the PR targets the verified default branch.`);
     dryRun: args.dryRun,
     syncBranch,
     enableAuto: true,
+    markReady: true,
   });
+  if (result.ready) {
+    console.log(`ready ${result.ready.action}: ${result.ready.detail}`);
+  }
   if (result.sync && syncBranch) {
     console.log(`sync ${result.sync.action}: ${result.sync.detail}`);
   }

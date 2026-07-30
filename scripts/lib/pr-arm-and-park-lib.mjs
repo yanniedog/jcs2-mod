@@ -18,7 +18,7 @@ export function classifyGateFailure(gate) {
   if (!gate || gate.pass) return 'ok';
   if (ALWAYS_ACTIONABLE.has(gate.id)) return 'actionable';
   if (gate.id === 'ci-required') {
-    return gate.pending || /pending|not reported/i.test(gate.detail || '')
+    return gate.pending || /pending/i.test(gate.detail || '')
       ? 'waiting'
       : 'actionable';
   }
@@ -77,6 +77,13 @@ export function classifyPostProgressState(meta, prNumber) {
   };
 }
 
+export function progressionFailureDetail(progression) {
+  return progression?.ready?.detail
+    || progression?.sync?.detail
+    || progression?.branchState?.detail
+    || 'PR progression failed';
+}
+
 export function armAndParkOnce(prNumber, opts = {}) {
   let meta;
   try {
@@ -99,11 +106,18 @@ export function armAndParkOnce(prNumber, opts = {}) {
     };
   }
 
-  const progression = progressPullRequest(prNumber, {
-    dryRun: Boolean(opts.dryRun),
-    syncBranch: !opts.skipSync,
-    enableAuto: !opts.skipArm,
-  });
+  let progression = null;
+  let progressionError = null;
+  try {
+    progression = progressPullRequest(prNumber, {
+      dryRun: Boolean(opts.dryRun),
+      syncBranch: !opts.skipSync,
+      enableAuto: !opts.skipArm,
+      markReady: true,
+    });
+  } catch (error) {
+    progressionError = error;
+  }
 
   let postProgress = null;
   try {
@@ -117,7 +131,7 @@ export function armAndParkOnce(prNumber, opts = {}) {
       ...terminal,
       progression,
       baseGuard,
-      autoMergeArmed: progression.autoMerge?.ok === true,
+      autoMergeArmed: progression?.autoMerge?.ok === true,
     };
   }
   if (terminal) {
@@ -129,7 +143,26 @@ export function armAndParkOnce(prNumber, opts = {}) {
     };
   }
 
-  if (progression.blocked) {
+  if (progressionError) {
+    return {
+      mode: 'error',
+      error: progressionError.message,
+      progression,
+      baseGuard,
+      autoMergeArmed: false,
+    };
+  }
+  if (progression?.blocked) {
+    const detail = progressionFailureDetail(progression);
+    if (progression.hardError) {
+      return {
+        mode: 'error',
+        error: detail,
+        progression,
+        baseGuard,
+        autoMergeArmed: false,
+      };
+    }
     return {
       mode: 'actionable',
       progression,
@@ -140,13 +173,13 @@ export function armAndParkOnce(prNumber, opts = {}) {
         actionable: [{
           id: 'branch-fresh',
           pass: false,
-          detail: progression.sync?.detail || progression.branchState?.detail,
+          detail,
         }],
         waiting: [],
       },
     };
   }
-  if (!progression.ok) {
+  if (!progression?.ok) {
     return {
       mode: 'actionable',
       progression,

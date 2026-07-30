@@ -32,6 +32,11 @@ required-check contexts. Do not add them to branch protection or the ruleset.
 All substantive findings still need an explicit disposition and resolved
 thread, regardless of which reviewer posted them.
 
+`bot-feedback-gate` uses one concurrency lane per PR. New head or review events
+do not cancel the active evaluation, because GitHub can select a cancelled run
+as the required context. The lane is not split by head SHA and does not use
+`queue:max`.
+
 ## 4. One-shot local checks
 
 Agents use one-shot checks only:
@@ -59,6 +64,11 @@ npm run pr:arm-and-park -- --pr <n>
 This one-shot command marks a draft ready, fails closed unless the PR targets
 the verified default branch, safely syncs a behind branch, arms squash
 auto-merge with head-branch deletion, and classifies the remaining state:
+
+Draft promotion is opt-in inside the shared helper: only the explicit
+`pr:arm-and-park` and guarded `pr:merge` entrypoints request it. A readiness
+failure is a hard tooling error and reports the underlying `gh pr ready`
+diagnostic.
 
 - exit 0 — gates green;
 - exit 2 — required CI is still settling; keep ownership without polling;

@@ -20,6 +20,8 @@ permissions:
   pull-requests: read
 
 concurrency:
+  # One lane per PR. Let the active required check finish; cancellation can
+  # leave GitHub selecting a CANCELLED run as the required context.
   group: bot-feedback-gate-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
   cancel-in-progress: false
 
