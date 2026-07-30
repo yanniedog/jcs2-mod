@@ -32,11 +32,13 @@ required-check contexts. Do not add them to branch protection or the ruleset.
 All substantive findings still need an explicit disposition and resolved
 thread, regardless of which reviewer posted them.
 
-`bot-feedback-gate` uses one concurrency lane per PR. New head or review events
-do not cancel the active evaluation, because GitHub can select a cancelled run
-as the required context. The lane is not split by head SHA and does not use
-`queue:max`. Each run is single-shot with a five-minute timeout, and stale
-review events for a closed PR exit successfully without auditing it.
+`bot-feedback-gate` deliberately has no workflow concurrency group. GitHub can
+replace an older pending run even when `cancel-in-progress` is false, which can
+discard a review event and leave the required context stale. Each event instead
+runs independently with a five-minute timeout. Review-comment creation, edits,
+and deletion all trigger the gate; a reply-resolution race gets at most four
+attempts five seconds apart. Stale review events for a closed PR exit
+successfully, while PR-state or review API failures exit 2 for a clean rerun.
 
 ## 4. One-shot local checks
 
@@ -52,10 +54,13 @@ With the default policy, `wait-for-bots` checks only that required CI has
 settled. `--require-bots <list>` is available for an owner-requested diagnostic,
 but its result is not part of merge policy.
 
-Gate aggregation reads the required contexts from live branch
-protection/rules, then evaluates the newest check-run or commit-status
-observation bound to the exact current PR head. A context that has not reported
-on that head is pending, never implicitly successful.
+Gate aggregation reads the required contexts from live branch protection and
+rules, retaining the configured fallback if either policy API is unavailable
+and any extra names reported by `gh pr checks --required`. App- or
+integration-bound requirements only match observations from that identity. It
+then evaluates the newest check-run or commit-status observation bound to the
+exact current PR head. A context that has not reported on that head is pending,
+never implicitly successful.
 
 Do not run agent `--watch`, sleep/poll, or wait-for-vendor loops.
 

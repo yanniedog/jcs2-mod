@@ -23,6 +23,7 @@ import {
 import {
   combineRequiredCheckState,
   evaluateRequiredCheckState,
+  retainObservedRequiredChecks,
 } from './lib/required-ci-checks.mjs';
 
 const BOT = { login: 'gemini-code-assist[bot]', __typename: 'Bot' };
@@ -84,17 +85,8 @@ const feedbackWorkflow = readFileSync(
   new URL('../.github/workflows/pr-bot-feedback-check.yml', import.meta.url),
   'utf8',
 );
-const feedbackConcurrencyGroup = feedbackWorkflow
-  .split(/\r?\n/)
-  .find((line) => /^\s*group:/.test(line));
-if (!feedbackConcurrencyGroup?.includes('github.event.pull_request.number')) {
-  failures.push('feedback workflow concurrency must group by PR number');
-}
-if (/head\.sha|github\.sha/.test(feedbackConcurrencyGroup || '')) {
-  failures.push('feedback workflow concurrency must not include a head SHA');
-}
-if (!/^\s*cancel-in-progress:\s*false\s*$/m.test(feedbackWorkflow)) {
-  failures.push('feedback workflow must let the active required check finish');
+if (/^\s*concurrency\s*:/m.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must not share a concurrency group across review events');
 }
 if (/^\s*queue\s*:/m.test(feedbackWorkflow)) {
   failures.push('feedback workflow must not use queue:max serialization');
@@ -105,8 +97,17 @@ if (!/^\s*timeout-minutes:\s*5\s*$/m.test(feedbackWorkflow)) {
 if (!/PR_STATE=\$\(gh api/.test(feedbackWorkflow)) {
   failures.push('feedback workflow must skip stale events for closed PRs');
 }
+if (!/if ! PR_STATE=\$\(gh api/.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must classify PR-state API failure as retryable');
+}
+if (!/types:\s*\[created, edited, deleted\]/.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must react to edited and deleted review comments');
+}
+if (!/for attempt in 1 2 3 4/.test(feedbackWorkflow) || !/sleep 5/.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must bound reply-resolution retries to 4x/5s');
+}
 if (/seq\s+1\s+40|sleep\s+60/.test(feedbackWorkflow)) {
-  failures.push('feedback workflow must not contain a retry loop');
+  failures.push('feedback workflow must not contain a long-lived retry loop');
 }
 
 const missingHeadChecks = evaluateRequiredCheckState({
@@ -184,6 +185,78 @@ const fallbackPolicy = combineRequiredCheckState({
   fallbackRequiredNames: REQUIRED_CHECKS,
 });
 expectArray('required-check policy fallback', fallbackPolicy.values, REQUIRED_CHECKS);
+
+const partialPolicy = combineRequiredCheckState({
+  protectionOk: false,
+  rulesOk: true,
+  rules: [],
+  fallbackRequiredNames: REQUIRED_CHECKS,
+});
+expectArray('partial required-check policy fallback', partialPolicy.values, REQUIRED_CHECKS);
+
+const wrongAppCheck = evaluateRequiredCheckState({
+  requiredChecks: [{ context: 'pr-ci', appId: 15368 }],
+  headCheckRuns: [{
+    id: 22,
+    name: 'pr-ci',
+    app: { id: 99999 },
+    conclusion: 'success',
+    completed_at: '2026-01-01T00:00:00Z',
+  }],
+});
+if (!wrongAppCheck.pending || wrongAppCheck.failed) {
+  failures.push('a same-name check from the wrong GitHub App must not satisfy policy');
+}
+
+const rightAppCheck = evaluateRequiredCheckState({
+  requiredChecks: [{ context: 'pr-ci', appId: 15368 }],
+  headCheckRuns: [{
+    id: 23,
+    name: 'pr-ci',
+    app: { id: 15368 },
+    conclusion: 'success',
+    completed_at: '2026-01-01T00:00:00Z',
+  }],
+});
+if (rightAppCheck.pending || rightAppCheck.failed) {
+  failures.push('the policy-bound GitHub App check must satisfy policy');
+}
+
+expectArray(
+  'gh pr required name retention',
+  retainObservedRequiredChecks(
+    {
+      values: ['pr-ci'],
+      requirements: [{ context: 'pr-ci', appId: 15368 }],
+    },
+    [{ name: 'gh-pr-required-extra' }],
+  ).map((row) => row.context),
+  ['pr-ci', 'gh-pr-required-extra'],
+);
+
+const protectionHelper = readFileSync(
+  new URL('./apply-branch-protection.mjs', import.meta.url),
+  'utf8',
+);
+if (!/required_status_checks:\s*\{\s*strict:\s*true/.test(protectionHelper)) {
+  failures.push('branch-protection helper must always enforce strict required checks');
+}
+
+const feedbackChecker = readFileSync(
+  new URL('./pr-bot-feedback-check.mjs', import.meta.url),
+  'utf8',
+);
+if (!/catch \(error\)[\s\S]*process\.exit\(2\)/.test(feedbackChecker)) {
+  failures.push('feedback checker must classify unexpected GitHub API failures as retryable');
+}
+
+const botWaitState = readFileSync(
+  new URL('./lib/bot-wait-state.mjs', import.meta.url),
+  'utf8',
+);
+if (!/path\.join\(root, '\.jcs2-bot-wait'\)/.test(botWaitState)) {
+  failures.push('bot-wait state must remain portable across linked worktrees');
+}
 
 for (const [name, t, expected] of cases) {
   const got = classifyThreads([t]).length;

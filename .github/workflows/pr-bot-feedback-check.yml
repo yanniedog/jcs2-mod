@@ -7,7 +7,7 @@ on:
   pull_request_review:
     types: [submitted]
   pull_request_review_comment:
-    types: [created]
+    types: [created, edited, deleted]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -18,12 +18,6 @@ on:
 permissions:
   contents: read
   pull-requests: read
-
-concurrency:
-  # One lane per PR. Let the active required check finish; GitHub can otherwise
-  # retain a cancelled duplicate as the selected required context.
-  group: bot-feedback-gate-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
-  cancel-in-progress: false
 
 jobs:
   bot-feedback-gate:
@@ -51,7 +45,10 @@ jobs:
             *)                 PR="$EVENT_PR" ;;
           esac
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::Pull request number must be numeric"; exit 1; }
-          PR_STATE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
+          if ! PR_STATE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state); then
+            echo "::error::GitHub API could not read PR state; retry this check."
+            exit 2
+          fi
           echo "number=$PR" >> "$GITHUB_OUTPUT"
           if [ "$PR_STATE" != "open" ]; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
@@ -92,13 +89,24 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR: ${{ steps.pr.outputs.number }}
         run: |
-          set +e
-          npm run pr:bot-feedback-check -- --pr "$PR" --skip-bot-presence
-          code=$?
-          set -e
+          code=1
+          for attempt in 1 2 3 4; do
+            set +e
+            npm run pr:bot-feedback-check -- --pr "$PR" --skip-bot-presence
+            code=$?
+            set -e
+            if [ "$code" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$code" -ne 1 ] || [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            echo "Feedback still open; retrying shortly in case a reply-triggered run preceded thread resolution."
+            sleep 5
+          done
           if [ "$code" -eq 2 ]; then
             echo "::error::GitHub API rate limit prevented the feedback audit; rerun this check."
-          elif [ "$code" -ne 0 ]; then
+          else
             echo "::error::Substantive review feedback remains open. Reply and resolve it; the reply event will re-run this gate."
           fi
           exit "$code"

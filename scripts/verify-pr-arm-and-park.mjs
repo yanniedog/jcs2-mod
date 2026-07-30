@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   classifyGateFailure,
   classifyPostProgressState,
@@ -118,5 +119,14 @@ assert.deepEqual(
   },
 );
 assert.equal(classifyPostProgressState({ state: 'CLOSED' }, 7).mode, 'actionable');
+const armSource = readFileSync(
+  new URL('./lib/pr-arm-and-park-lib.mjs', import.meta.url),
+  'utf8',
+);
+assert.match(
+  armSource,
+  /const gates = evaluateGates\(prNumber\);[\s\S]*fetchPrMergeMeta\(prNumber, \{ requireOpen: false \}\)[\s\S]*classifyPostProgressState\(refreshed, prNumber\)/,
+);
+assert.match(armSource, /!opts\.dryRun[\s\S]*progressionAutoMergeSucceeded/);
 
 console.log('pr arm-and-park verification passed');
