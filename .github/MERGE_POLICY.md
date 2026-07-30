@@ -11,6 +11,8 @@ The required contexts are exactly:
 
 Reviewer-vendor, Qwen/local-LLM, and presence checks are advisory and must not
 be required. Branches must be up to date and conversations must be resolved.
+The feedback workflow groups concurrency by PR, cancels stale runs, and does
+not serialize obsolete head-SHA evaluations.
 
 ## Arm and park
 
