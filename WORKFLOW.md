@@ -35,10 +35,12 @@ thread, regardless of which reviewer posted them.
 `bot-feedback-gate` deliberately has no workflow concurrency group. GitHub can
 replace an older pending run even when `cancel-in-progress` is false, which can
 discard a review event and leave the required context stale. Each event instead
-runs independently with a five-minute timeout. Review-comment creation, edits,
-and deletion all trigger the gate; a reply-resolution race gets at most four
-attempts five seconds apart. Stale review events for a closed PR exit
-successfully, while PR-state or review API failures exit 2 for a clean rerun.
+runs independently with a five-minute timeout, checking out the trusted PR base
+revision without persisted credentials so PR-supplied scripts cannot judge
+their own threads. Review-comment creation, edits, and deletion all trigger the
+gate; a reply-resolution race gets at most four attempts five seconds apart.
+Stale review events for a closed PR exit successfully, while PR-state or review
+API failures exit 2 for a clean rerun.
 
 ## 4. One-shot local checks
 

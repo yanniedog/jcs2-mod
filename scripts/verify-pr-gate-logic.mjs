@@ -94,6 +94,12 @@ if (/^\s*queue\s*:/m.test(feedbackWorkflow)) {
 if (!/^\s*timeout-minutes:\s*5\s*$/m.test(feedbackWorkflow)) {
   failures.push('feedback workflow must have a five-minute single-shot timeout');
 }
+if (!/ref:\s*\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\|\|\s*github\.event\.repository\.default_branch\s*\}\}/.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must run its checker from the trusted base revision');
+}
+if (!/persist-credentials:\s*false/.test(feedbackWorkflow)) {
+  failures.push('feedback workflow checkout must not persist write credentials');
+}
 if (!/PR_STATE=\$\(gh api/.test(feedbackWorkflow)) {
   failures.push('feedback workflow must skip stale events for closed PRs');
 }

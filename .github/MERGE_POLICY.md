@@ -13,10 +13,11 @@ Reviewer-vendor, Qwen/local-LLM, and presence checks are advisory and must not
 be required. Branches must be up to date and conversations must be resolved.
 The feedback workflow has no shared concurrency group because GitHub can
 replace an older pending run even with cancellation disabled. Runs are
-single-shot with a five-minute timeout, react to created, edited, and deleted
-review comments, and retry a reply-resolution race at most four times five
-seconds apart. Closed-PR stale events pass without re-auditing; PR-state and
-review API failures exit 2 for rerun.
+single-shot with a five-minute timeout and execute the checker from the trusted
+base revision without persisted checkout credentials. They react to created,
+edited, and deleted review comments, and retry a reply-resolution race at most
+four times five seconds apart. Closed-PR stale events pass without re-auditing;
+PR-state and review API failures exit 2 for rerun.
 
 Gate aggregation derives required contexts from live protection/rules,
 preserves configured checks if either policy API is unavailable, retains names
