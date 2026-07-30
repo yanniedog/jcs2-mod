@@ -12,15 +12,27 @@ The required contexts are exactly:
 Reviewer-vendor, Qwen/local-LLM, and presence checks are advisory and must not
 be required. Branches must be up to date and conversations must be resolved.
 
-## Merge command
+## Arm and park
 
-After `npm run pr:gates:check -- --pr <n>` exits 0:
+After the initial draft CI run starts, mark the PR ready and run:
 
 ```sh
-gh pr merge <n> --auto --squash --delete-branch
+npm run pr:arm-and-park -- --pr <n>
 ```
 
-Agents use one-shot gate checks and must not run watch or sleep/poll loops.
+The command verifies that the PR targets the repository's exact default branch,
+syncs it when safely behind, arms squash auto-merge, and returns once:
+
+- exit 0: gates green;
+- exit 2: required CI still settling;
+- exit 3: actionable failure;
+- exit 1: hard tooling or authentication error.
+
+`npm run pr:merge -- --pr <n>` has the same default-base guard. A feature-branch
+base is refused because it can bypass required checks. Never use a bare
+`gh pr merge` command to route around the guard.
+
+Agents must not run watch or sleep/poll loops.
 
 ## Repository settings
 

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hasGh, ghJson, repoSlug } from './gh-pr-review-threads.mjs';
 import { gateExemptReason } from './pr-gate-exempt.mjs';
+import { fetchPrMergeMeta, gateBranchFreshMeta } from './pr-branch-sync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -304,48 +305,9 @@ export function gateBotFeedback(prNumber) {
   };
 }
 
-function classifyBranchState(meta) {
-  const ms = meta?.mergeStateStatus || 'UNKNOWN';
-  const mergeable = meta?.mergeable;
-  if (ms === 'DIRTY' || mergeable === 'CONFLICTING') {
-    return { status: 'conflict', behind: false, detail: 'merge conflict — rebase onto origin/main' };
-  }
-  if (ms === 'BEHIND') {
-    return { status: 'behind', behind: true, detail: 'branch behind base — update with gh pr update-branch' };
-  }
-  if (ms === 'CLEAN' || ms === 'UNSTABLE' || mergeable === 'MERGEABLE') {
-    return { status: 'current', behind: false, detail: 'branch up to date with base (or mergeable)' };
-  }
-  return { status: 'unknown', behind: false, detail: `merge state ${ms}` };
-}
-
 export function gateBranchFresh(prNumber) {
   try {
-    const meta = ghJson([
-      'pr',
-      'view',
-      String(prNumber),
-      '--json',
-      'number,headRefName,mergeable,mergeStateStatus',
-    ]);
-    const state = classifyBranchState(meta);
-    if (state.status === 'conflict') {
-      return {
-        id: 'branch-fresh',
-        pass: false,
-        detail: state.detail,
-        action: `Resolve conflicts on ${meta.headRefName}; gh pr update-branch ${prNumber}`,
-      };
-    }
-    if (state.behind) {
-      return {
-        id: 'branch-fresh',
-        pass: false,
-        detail: state.detail,
-        action: `gh pr update-branch ${prNumber}`,
-      };
-    }
-    return { id: 'branch-fresh', pass: true, detail: state.detail || 'Branch current with base' };
+    return gateBranchFreshMeta(fetchPrMergeMeta(prNumber));
   } catch (e) {
     return { id: 'branch-fresh', pass: false, detail: e.message };
   }

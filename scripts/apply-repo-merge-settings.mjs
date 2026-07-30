@@ -39,7 +39,7 @@ Manual steps for ${repo} → Settings → General → Pull Requests:
 4. Allow auto-merge: ON
 5. Automatically delete head branches: ON
 
-Merge when gates pass: gh pr merge <n> --auto --squash --delete-branch
+Arm when ready: npm run pr:arm-and-park -- --pr <n>
 `);
 }
 

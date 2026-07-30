@@ -81,7 +81,12 @@ function validateRulesetJson() {
 }
 
 function runLocalVerifiers() {
-  const scripts = ['scripts/verify-pr-gate-exempt-policy.mjs', 'scripts/verify-pr-gate-logic.mjs'];
+  const scripts = [
+    'scripts/verify-pr-gate-exempt-policy.mjs',
+    'scripts/verify-pr-gate-logic.mjs',
+    'scripts/verify-pr-arm-and-park.mjs',
+    'scripts/verify-pr-merge.mjs',
+  ];
   for (const rel of scripts) {
     const r = spawnSync(process.execPath, [join(repoRoot, rel)], {
       encoding: 'utf8',
@@ -171,6 +176,8 @@ function main() {
 === After protection is active — verify ===
 
   npm run pr:gate-logic:verify
+  npm run pr:arm-and-park:verify
+  npm run pr:merge:verify
   npm run github:bot-gates:operator
   npm run pr:gates:check -- --pr <n>
   npm run repo-merge-settings:apply
