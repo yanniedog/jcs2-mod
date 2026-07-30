@@ -32,6 +32,10 @@ required-check contexts. Do not add them to branch protection or the ruleset.
 All substantive findings still need an explicit disposition and resolved
 thread, regardless of which reviewer posted them.
 
+`bot-feedback-gate` uses one concurrency lane per PR. New head or review events
+cancel a stale in-progress evaluation and re-run against current PR state; the
+required gate never queues obsolete head-SHA runs.
+
 ## 4. One-shot local checks
 
 Agents use one-shot checks only:
