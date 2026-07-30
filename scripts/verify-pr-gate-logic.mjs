@@ -89,8 +89,8 @@ if (!feedbackConcurrencyGroup?.includes('github.event.pull_request.number')) {
 if (/head\.sha|github\.sha/.test(feedbackConcurrencyGroup || '')) {
   failures.push('feedback workflow concurrency must not include a head SHA');
 }
-if (!/^\s*cancel-in-progress:\s*true\s*$/m.test(feedbackWorkflow)) {
-  failures.push('feedback workflow must cancel stale in-progress runs');
+if (!/^\s*cancel-in-progress:\s*false\s*$/m.test(feedbackWorkflow)) {
+  failures.push('feedback workflow must let the active required check finish');
 }
 if (/^\s*queue\s*:/m.test(feedbackWorkflow)) {
   failures.push('feedback workflow must not use queue:max serialization');

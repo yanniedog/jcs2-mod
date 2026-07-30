@@ -20,9 +20,10 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # One live evaluation per PR. A newer head/review event supersedes stale work.
+  # One lane per PR. Let the active required check finish; cancellation can
+  # leave GitHub selecting a CANCELLED run as the required context.
   group: bot-feedback-gate-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   bot-feedback-gate:
